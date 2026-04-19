@@ -930,6 +930,25 @@ app.delete('/api/file', authHeaderOnly, (req: any, res) => {
   }
 });
 
+app.post('/api/file/delete', authHeaderOnly, (req: any, res) => {
+  const { vaultPath } = getUserScope(req.user.username);
+  const relPath = req.body.path as string;
+  if (!relPath) return res.status(400).json({ error: 'Path required' });
+
+  const filePath = safeJoin(vaultPath, relPath);
+  if (!filePath) return res.status(403).json({ error: 'Access denied' });
+
+  try {
+    const stat = fs.statSync(filePath);
+    if (stat.isDirectory()) fs.rmSync(filePath, { recursive: true, force: true });
+    else fs.unlinkSync(filePath);
+    res.json({ success: true });
+  } catch (e) {
+    console.error(`[user file delete post]`, e);
+    res.status(500).json({ error: 'Failed to delete' });
+  }
+});
+
 app.post('/api/file/duplicate', authHeaderOnly, (req: any, res) => {
   const { vaultPath } = getUserScope(req.user.username);
   const { path: relPath } = req.body;
@@ -1211,6 +1230,7 @@ app.get('/api/tags', authHeaderOnly, (req: any, res) => {
   const tagMap = new Map<string, { count: number; files: Set<string> }>();
 
   function scanDir(dir: string, relativePath = '') {
+    if (!fs.existsSync(dir)) return;
     const files = fs.readdirSync(dir);
     for (const file of files) {
       if (file.startsWith('.')) continue;
@@ -1236,6 +1256,26 @@ app.get('/api/tags', authHeaderOnly, (req: any, res) => {
   res.json(Array.from(tagMap.entries()).map(([tag, data]) => ({
     tag, count: data.count, files: Array.from(data.files),
   })));
+});
+
+app.get('/api/templates', authHeaderOnly, (req: any, res) => {
+  const { templatesPath, vaultPath } = getUserScope(req.user.username);
+  if (!fs.existsSync(templatesPath)) return res.json([]);
+  
+  try {
+    const files = fs.readdirSync(templatesPath);
+    const templates = files
+      .filter(f => f.endsWith('.md'))
+      .map(f => ({
+        name: f.replace('.md', ''),
+        path: path.relative(vaultPath, path.join(templatesPath, f)),
+        type: 'template'
+      }));
+    res.json(templates);
+  } catch (error) {
+    console.error('Error fetching templates:', error);
+    res.status(500).json({ error: 'Failed to fetch templates' });
+  }
 });
 
 // =============================================================================
